@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>进销存分析 | 按1元价格区间统计图表</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * { box-sizing: border-box; font-family: system-ui, 'Segoe UI', Roboto, sans-serif; }
+        body { background: #eef2f5; margin: 0; padding: 20px; }
+        .dashboard { max-width: 1600px; margin: 0 auto; background: white; border-radius: 28px; box-shadow: 0 20px 35px -10px rgba(0,0,0,0.1); overflow: hidden; }
+        .header { background: linear-gradient(135deg, #0f2b3d, #1b4a6e); color: white; padding: 1rem 2rem; }
+        .header h1 { margin: 0; font-size: 1.6rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+        .sub { opacity: 0.85; font-size: 0.85rem; margin-top: 6px; }
+        .content { padding: 1.5rem 2rem; }
+        .toolbar { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+        .btn { padding: 8px 14px; border-radius: 40px; border: none; cursor: pointer; font-weight: 500; background: #eef2f8; transition: 0.2s; }
+        .btn-primary { background: #2c7da0; color: white; }
+        .btn-primary:hover { background: #1f5e7a; }
+        .btn-outline { border: 1px solid #cbdde6; background: white; }
+        .btn-success { background: #2e7d64; color: white; }
+        .btn-warning { background: #e6a017; color: white; }
+        .split { display: flex; flex-wrap: wrap; gap: 24px; margin-bottom: 30px; }
+        .panel { flex: 1; min-width: 280px; background: #ffffff; border-radius: 20px; border: 1px solid #e2edf2; padding: 1rem; box-shadow: 0 2px 6px rgba(0,0,0,0.02); }
+        .panel h3 { font-size: 1.2rem; margin-top: 0; margin-bottom: 1rem; border-left: 4px solid #2c7da0; padding-left: 12px; color: #1f5068; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+        th, td { padding: 10px 6px; border-bottom: 1px solid #e9edf2; text-align: left; vertical-align: middle; }
+        th { background-color: #f4f9fc; font-weight: 600; }
+        input, select, button { padding: 6px 10px; border-radius: 12px; border: 1px solid #cbdde6; background: white; font-size: 0.8rem; }
+        .badge { background: #d9eaf1; padding: 2px 8px; border-radius: 20px; font-size: 0.7rem; }
+        .chart-row { display: flex; flex-wrap: wrap; gap: 24px; margin-bottom: 24px; }
+        .chart-box { flex: 1; min-width: 280px; background: #fefefe; border: 1px solid #e2edf2; border-radius: 20px; padding: 1rem; }
+        .inventory-stats { background: #f5f9fe; border-radius: 16px; padding: 12px; margin-top: 12px; }
+        footer { background: #f8fbfd; padding: 1rem; text-align: center; font-size: 0.7rem; color: #5f7f9c; border-top: 1px solid #e2edf2; }
+        .flex-between { display: flex; justify-content: space-between; align-items: center; }
+        .scroll-table { max-height: 260px; overflow-y: auto; }
+        .btn-sm { padding: 4px 8px; font-size: 0.7rem; margin: 0 2px; }
+        .action-buttons { white-space: nowrap; }
+        .file-input-label { cursor: pointer; display: inline-block; }
+        #importFile { display: none; }
+        .stats-row { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 20px; background: #f8fafc; border-radius: 24px; padding: 12px 20px; align-items: center; }
+        .stat-card { background: white; border-radius: 20px; padding: 0.6rem 1.2rem; box-shadow: 0 1px 3px rgba(0,0,0,0.05); flex: 1; min-width: 120px; border-left: 4px solid #2a5298; }
+        .stat-card .label { font-size: 0.7rem; text-transform: uppercase; font-weight: 600; color: #475569; letter-spacing: 0.5px; }
+        .stat-card .value { font-size: 1.4rem; font-weight: 700; color: #0f172a; line-height: 1.2; margin-top: 4px; }
+    </style>
+</head>
+<body>
+<div class="dashboard">
+    <div class="header">
+        <h1>📦 进销存分析 · 按1元价位区间汇总图表</h1>
+        <div class="sub">✔ 进货价位图表按整元区间聚合（如6元档、7元档） | 明细表格保持精确价格 | 支持运费/其他费用 | 跨设备同步</div>
+    </div>
+    <div class="content">
+        <div class="toolbar">
+            <div>
+                <button id="addPurchaseDetailBtn" class="btn btn-primary">➕ 新增进货</button>
+                <button id="resetExampleBtn" class="btn btn-outline">🔄 重置示例</button>
+                <button id="exportDataBtn" class="btn btn-success">📤 导出数据</button>
+                <label class="btn btn-warning file-input-label">
+                    📥 导入数据
+                    <input type="file" id="importFile" accept=".json" style="display:none">
+                </label>
+            </div>
+        </div>
+
+        <!-- 财务统计卡片 -->
+        <div class="stats-row">
+            <div class="stat-card"><div class="label">💰 总进货成本(含其他)</div><div class="value" id="totalCostValue">0.00</div></div>
+            <div class="stat-card"><div class="label">💵 总销售收入</div><div class="value" id="totalRevenueValue">0.00</div></div>
+            <div class="stat-card"><div class="label">📉 总销售其他费用</div><div class="value" id="totalSalesFeeValue">0.00</div></div>
+            <div class="stat-card"><div class="label">📦 总进货其他费用</div><div class="value" id="totalPurchaseFeeValue">0.00</div></div>
+            <div class="stat-card"><div class="label">📈 净利润</div><div class="value" id="totalProfitValue">0.00</div></div>
+            <div class="stat-card"><div class="label">📦 总库存合计</div><div class="value" id="totalStockQty">0</div></div>
+            <div class="stat-card"><div class="label">📥 累计进货量</div><div class="value" id="totalPurchaseQty">0</div></div>
+        </div>
+
+        <div class="split">
+            <!-- 左侧：按成本价合并统计（精确价位） -->
+            <div class="panel">
+                <h3>📊 按成本价合并统计（精确）</h3>
+                <table id="inventoryTable">
+                    <thead><tr><th>成本价(元)</th><th>总进货量</th><th>已售数量</th><th>剩余库存</th><th>操作</th></tr></thead>
+                    <tbody id="inventoryTbody"></tbody>
+                追赶
+                <div class="inventory-stats" style="margin-top: 10px; font-size:0.75rem;">ℹ️ 表格按实际成本价显示，图表按整元区间聚合</div>
+            </div>
+
+            <!-- 中间：进货明细（可编辑，含其他费用） -->
+            <div class="panel">
+                <h3>📋 进货明细（可编辑）</h3>
+                <div class="scroll-table">
+                    <table id="purchaseDetailTable">
+                        <thead><tr><th>时间</th><th>成本价(元)</th><th>数量(套)</th><th>其他费用(整单)</th><th>操作</th></tr></thead>
+                        <tbody id="purchaseDetailTbody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 右侧：销售管理 + 可编辑的销售明细 -->
+            <div class="panel">
+                <h3>💰 快速出货</h3>
+                <div style="margin-bottom: 16px; background:#f3f9fe; padding:12px; border-radius: 16px;">
+                    <div style="font-weight:600; margin-bottom: 8px;">✍️ 快速销售 (从指定成本价位出货)</div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end;">
+                        <select id="sellCostSelect" style="min-width: 130px;"></select>
+                        <input type="number" id="sellQty" placeholder="数量" value="1" style="width: 80px">
+                        <input type="number" id="sellPriceInput" placeholder="售价(元)" value="8" style="width: 80px">
+                        <input type="number" id="sellOtherFee" placeholder="其他费用(整单)" value="0" step="0.1" style="width: 110px">
+                        <button id="doSellBtn" class="btn btn-primary">✔ 卖出</button>
+                    </div>
+                </div>
+                <h3 style="margin-top: 0;">📋 销售明细（可编辑）</h3>
+                <div class="scroll-table">
+                    <table id="salesTable" style="font-size:0.75rem;">
+                        <thead><tr><th>时间</th><th>售价(元)</th><th>成本价(元)</th><th>数量</th><th>其他费用(元)</th><th>操作</th></tr></thead>
+                        <tbody id="salesTbody"></tbody>
+                    </table>
+                </div>
+                <button id="clearSalesBtn" class="btn" style="margin-top: 10px; background:#ffe6e5;">清空销售记录</button>
+            </div>
+        </div>
+
+        <!-- 条形图区域：按价位区间聚合 -->
+        <div class="chart-row">
+            <div class="chart-box">
+                <h3>📊 按进货价位汇总（每1元区间）</h3>
+                <canvas id="costBarChart" width="400" height="260"></canvas>
+                <div class="sub">▶ 横轴为成本价整元区间（如6元档=6.00~6.99元），柱状图显示该区间总进货量/已售/库存</div>
+            </div>
+            <div class="chart-box">
+                <h3>🏷️ 按销售价位统计</h3>
+                <canvas id="priceBarChart" width="400" height="260"></canvas>
+            </div>
+        </div>
+        <div class="chart-box" style="margin-top: 8px;">
+            <h3>📦 按库存统计（按1元价格区间）</h3>
+            <canvas id="inventoryBarChart" width="400" height="240"></canvas>
+            <div class="sub">▶ 横轴按成本价整元区间排列，显示每个区间的剩余库存总量</div>
+        </div>
+    </div>
+    <footer>💡 进货其他费用（运费/关税）计入总成本；销售其他费用直接扣减利润。图表已按整元价位区间聚合，方便观察价格带趋势。</footer>
+</div>
+
+<script>
+    // ---------- 数据模型 ----------
+    let purchaseDetails = [];    // { id, costPrice, quantity, otherFee, timestamp }
+    let sales = [];              // { id, salePrice, costPrice, quantity, otherFee, timestamp }
+    let nextPurchaseId = 100;
+    let nextSaleId = 1000;
+
+    // 图表实例
+    let costChart = null, priceChart = null, inventoryChart = null;
+
+    // ---------- 辅助函数 ----------
+    function rebuildInventoryFromDetails() {
+        const map = new Map(); // costPrice -> { totalPurchased, remainingStock }
+        for (let p of purchaseDetails) {
+            const cost = p.costPrice;
+            if (!map.has(cost)) map.set(cost, { totalPurchased: 0, remainingStock: 0 });
+            map.get(cost).totalPurchased += p.quantity;
+        }
+        const soldMap = new Map();
+        for (let s of sales) {
+            const cost = s.costPrice;
+            soldMap.set(cost, (soldMap.get(cost) || 0) + s.quantity);
+        }
+        for (let [cost, data] of map.entries()) {
+            const sold = soldMap.get(cost) || 0;
+            data.remainingStock = data.totalPurchased - sold;
+            if (data.remainingStock < 0) data.remainingStock = 0;
+        }
+        return map;
+    }
+    function getInventoryMap() { return rebuildInventoryFromDetails(); }
+
+    // 财务计算（包含进货其他费用和销售其他费用）
+    function computeFinancials() {
+        let totalCost = 0;           // 总进货成本 = 单价×数量 + 进货其他费用
+        let totalPurchaseFee = 0;    // 进货其他费用总额
+        for (let p of purchaseDetails) {
+            totalCost += p.costPrice * p.quantity;
+            const fee = p.otherFee || 0;
+            totalCost += fee;
+            totalPurchaseFee += fee;
+        }
+        let totalRevenue = 0;
+        let totalSalesFee = 0;
+        for (let s of sales) {
+            totalRevenue += s.salePrice * s.quantity;
+            totalSalesFee += s.otherFee || 0;
+        }
+        const totalProfit = totalRevenue - totalCost - totalSalesFee;
+        return { totalCost, totalRevenue, totalSalesFee, totalPurchaseFee, totalProfit };
+    }
+
+    function updateFinancialCards() {
+        const { totalCost, totalRevenue, totalSalesFee, totalPurchaseFee, totalProfit } = computeFinancials();
+        document.getElementById('totalCostValue').innerText = totalCost.toFixed(2);
+        document.getElementById('totalRevenueValue').innerText = totalRevenue.toFixed(2);
+        document.getElementById('totalSalesFeeValue').innerText = totalSalesFee.toFixed(2);
+        document.getElementById('totalPurchaseFeeValue').innerText = totalPurchaseFee.toFixed(2);
+        document.getElementById('totalProfitValue').innerText = totalProfit.toFixed(2);
+        const invMap = getInventoryMap();
+        let totalStock = 0, totalPurchased = 0;
+        for (let data of invMap.values()) {
+            totalStock += data.remainingStock;
+            totalPurchased += data.totalPurchased;
+        }
+        document.getElementById('totalStockQty').innerText = totalStock;
+        document.getElementById('totalPurchaseQty').innerText = totalPurchased;
+    }
+
+    // 保存/加载
+    function saveData() {
+        const store = { purchaseDetails, sales, nextPurchaseId, nextSaleId };
+        localStorage.setItem('inventoryFullDetail', JSON.stringify(store));
+    }
+    function loadData() {
+        const raw = localStorage.getItem('inventoryFullDetail');
+        if (raw) {
+            try {
+                const data = JSON.parse(raw);
+                purchaseDetails = data.purchaseDetails || [];
+                sales = data.sales || [];
+                nextPurchaseId = data.nextPurchaseId || 100;
+                nextSaleId = data.nextSaleId || 1000;
+                purchaseDetails.forEach(p => { if (p.otherFee === undefined) p.otherFee = 0; });
+                sales.forEach(s => { if (s.otherFee === undefined) s.otherFee = 0; });
+                return true;
+            } catch(e) { console.warn(e); }
+        }
+        resetToExample();
+        return false;
+    }
+
+    function resetToExample() {
+        purchaseDetails = [];
+        sales = [];
+        nextPurchaseId = 100;
+        nextSaleId = 1000;
+        purchaseDetails.push({ id: nextPurchaseId++, costPrice: 6, quantity: 500, otherFee: 50, timestamp: new Date(2025,2,1,10,0).toLocaleString() });
+        purchaseDetails.push({ id: nextPurchaseId++, costPrice: 7, quantity: 600, otherFee: 70, timestamp: new Date(2025,2,5,14,30).toLocaleString() });
+        sales.push({ id: nextSaleId++, salePrice: 8, costPrice: 6, quantity: 300, otherFee: 10, timestamp: new Date(2025,2,10,9,15).toLocaleString() });
+        saveData();
+        renderAll();
+    }
+
+    // 导出/导入
+    function exportData() {
+        const exportObj = { purchaseDetails, sales, nextPurchaseId, nextSaleId, exportDate: new Date().toISOString() };
+        const dataStr = JSON.stringify(exportObj, null, 2);
+        const blob = new Blob([dataStr], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `inventory_data_${new Date().toISOString().slice(0,19).replace(/:/g, '-')}.json`;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        alert("数据已导出。");
+    }
+    function importData(file) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                const imported = JSON.parse(e.target.result);
+                if (imported.purchaseDetails && imported.sales !== undefined) {
+                    purchaseDetails = imported.purchaseDetails;
+                    sales = imported.sales;
+                    nextPurchaseId = imported.nextPurchaseId || 100;
+                    nextSaleId = imported.nextSaleId || 1000;
+                    purchaseDetails.forEach(p => { if (p.otherFee === undefined) p.otherFee = 0; });
+                    sales.forEach(s => { if (s.otherFee === undefined) s.otherFee = 0; });
+                    saveData();
+                    renderAll();
+                    alert("导入成功！");
+                } else alert("文件格式错误");
+            } catch(err) { alert("解析失败"); }
+        };
+        reader.readAsText(file);
+    }
+
+    // 进货操作
+    function addPurchaseDetail() {
+        let cost = prompt("进货成本价 (元/套):", "7.5");
+        if (cost === null) return;
+        let qty = prompt("进货数量 (套):", "200");
+        if (qty === null) return;
+        let fee = prompt("其他费用 (整单, 如运费, 元):", "0");
+        if (fee === null) return;
+        const costNum = parseFloat(cost), qtyNum = parseInt(qty), feeNum = parseFloat(fee);
+        if (isNaN(costNum) || costNum<=0 || isNaN(qtyNum) || qtyNum<=0 || isNaN(feeNum) || feeNum<0) { alert("请输入有效正数"); return; }
+        purchaseDetails.push({ id: nextPurchaseId++, costPrice: costNum, quantity: qtyNum, otherFee: feeNum, timestamp: new Date().toLocaleString() });
+        renderAll();
+    }
+    function editPurchaseDetail(id) {
+        const item = purchaseDetails.find(p => p.id === id);
+        if (!item) return;
+        let newCost = prompt("新成本价(元):", item.costPrice);
+        if (newCost === null) return;
+        let newQty = prompt("新数量(套):", item.quantity);
+        if (newQty === null) return;
+        let newFee = prompt("新其他费用(整单,元):", item.otherFee);
+        if (newFee === null) return;
+        let newTime = prompt("新时间:", item.timestamp);
+        if (newTime === null) return;
+        const cost = parseFloat(newCost), qty = parseInt(newQty), fee = parseFloat(newFee);
+        if (isNaN(cost) || cost<=0 || isNaN(qty) || qty<=0 || isNaN(fee) || fee<0) { alert("数值无效"); return; }
+        item.costPrice = cost; item.quantity = qty; item.otherFee = fee; item.timestamp = newTime.trim() || new Date().toLocaleString();
+        renderAll();
+    }
+    function deletePurchaseDetail(id) {
+        if (confirm("删除进货明细，相关库存将减少。确定吗？")) {
+            const idx = purchaseDetails.findIndex(p => p.id === id);
+            if (idx !== -1) { purchaseDetails.splice(idx,1); renderAll(); }
+        }
+    }
+
+    // 销售操作
+    function doSell(costPrice, quantity, salePrice, otherFee) {
+        const invMap = getInventoryMap();
+        const item = invMap.get(costPrice);
+        if (!item || item.remainingStock < quantity) { alert(`库存不足，剩余 ${item?.remainingStock || 0}`); return false; }
+        if (quantity<=0 || salePrice<=0 || otherFee<0) { alert("数值无效"); return false; }
+        sales.push({ id: nextSaleId++, salePrice, costPrice, quantity, otherFee, timestamp: new Date().toLocaleString() });
+        renderAll();
+        return true;
+    }
+    function handleQuickSell() {
+        const cost = parseFloat(document.getElementById('sellCostSelect').value);
+        const qty = parseInt(document.getElementById('sellQty').value);
+        const price = parseFloat(document.getElementById('sellPriceInput').value);
+        const fee = parseFloat(document.getElementById('sellOtherFee').value);
+        if (isNaN(cost) || isNaN(qty) || qty<=0 || isNaN(price) || price<=0 || isNaN(fee)) { alert("请输入有效数值"); return; }
+        doSell(cost, qty, price, fee);
+    }
+    function editSaleDetail(id) {
+        const sale = sales.find(s => s.id === id);
+        if (!sale) return;
+        let newPrice = prompt("新售价(元):", sale.salePrice);
+        if (newPrice === null) return;
+        let newCost = prompt("新成本价(元):", sale.costPrice);
+        if (newCost === null) return;
+        let newQty = prompt("新数量(套):", sale.quantity);
+        if (newQty === null) return;
+        let newFee = prompt("新其他费用(整单，元):", sale.otherFee);
+        if (newFee === null) return;
+        let newTime = prompt("新时间:", sale.timestamp);
+        if (newTime === null) return;
+        const price = parseFloat(newPrice), cost = parseFloat(newCost), qty = parseInt(newQty), fee = parseFloat(newFee);
+        if (isNaN(price)||price<=0 || isNaN(cost)||cost<=0 || isNaN(qty)||qty<=0 || isNaN(fee)||fee<0) { alert("数值无效"); return; }
+        const invMap = getInventoryMap();
+        const oldCost = sale.costPrice, oldQty = sale.quantity;
+        const available = (invMap.get(cost)?.remainingStock || 0) + (oldCost === cost ? oldQty : 0);
+        if (available < qty) { alert(`新成本价 ${cost} 元库存不足`); return; }
+        sale.salePrice = price; sale.costPrice = cost; sale.quantity = qty; sale.otherFee = fee; sale.timestamp = newTime.trim() || new Date().toLocaleString();
+        renderAll();
+    }
+    function deleteSaleDetail(id) {
+        if (confirm("删除销售记录，库存会恢复。确定吗？")) {
+            const idx = sales.findIndex(s => s.id === id);
+            if (idx !== -1) { sales.splice(idx,1); renderAll(); }
+        }
+    }
+    function clearSalesHistory() {
+        if (confirm("清空所有销售记录，库存将全部恢复。确定吗？")) { sales = []; renderAll(); }
+    }
+
+    // 渲染精确表格（不变）
+    function renderPurchaseDetailTable() {
+        const tbody = document.getElementById('purchaseDetailTbody');
+        if (!purchaseDetails.length) { tbody.innerHTML = '</tr><td colspan="5">暂无进货明细</td></tr>'; return; }
+        let html = '';
+        purchaseDetails.slice().reverse().forEach(p => {
+            html += `<tr>
+                        <td>${escapeHtml(p.timestamp)}</td>
+                        <td>${p.costPrice}元</td>
+                        <td>${p.quantity}套</td>
+                        <td>${(p.otherFee||0).toFixed(2)}元</td>
+                        <td class="action-buttons">
+                            <button class="btn-sm edit-purchase" data-id="${p.id}">✏️编辑</button>
+                            <button class="btn-sm delete-purchase" data-id="${p.id}">🗑️删除</button>
+                        </td>
+                     </tr>`;
+        });
+        tbody.innerHTML = html;
+        document.querySelectorAll('.edit-purchase').forEach(btn => btn.addEventListener('click', () => editPurchaseDetail(parseInt(btn.dataset.id))));
+        document.querySelectorAll('.delete-purchase').forEach(btn => btn.addEventListener('click', () => deletePurchaseDetail(parseInt(btn.dataset.id))));
+    }
+    function renderInventoryTable() {
+        const tbody = document.getElementById('inventoryTbody');
+        const invMap = getInventoryMap();
+        if (!invMap.size) { tbody.innerHTML = '<tr><td colspan="5">暂无数据</td></tr>'; return; }
+        let rows = '';
+        const sorted = Array.from(invMap.entries()).sort((a,b) => a[0]-b[0]);
+        for (let [cost, data] of sorted) {
+            const sold = data.totalPurchased - data.remainingStock;
+            rows += `<tr>
+                        <td>${cost}元</td>
+                        <td>${data.totalPurchased}</td>
+                        <td>${sold}</td>
+                        <td><strong>${data.remainingStock}</strong></td>
+                        <td><button class="btn-sm sell-from-merge" data-cost="${cost}">💸销售</button></td>
+                     </tr>`;
+        }
+        tbody.innerHTML = rows;
+        document.querySelectorAll('.sell-from-merge').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const cost = parseFloat(btn.dataset.cost);
+                const inv = getInventoryMap().get(cost);
+                if (!inv || inv.remainingStock===0) { alert("无库存"); return; }
+                let q = prompt(`销售数量 (最多 ${inv.remainingStock})`, "1");
+                if (!q) return;
+                let price = prompt("售价(元)", "8");
+                if (!price) return;
+                let fee = prompt("其他费用(整单，元)", "0");
+                if (fee === null) return;
+                doSell(cost, parseInt(q), parseFloat(price), parseFloat(fee));
+            });
+        });
+    }
+    function renderSalesTable() {
+        const tbody = document.getElementById('salesTbody');
+        if (!sales.length) { tbody.innerHTML = '<tr><td colspan="6">暂无销售</td></tr>'; return; }
+        let html = '';
+        sales.slice().reverse().forEach(s => {
+            html += `<tr>
+                        <td>${escapeHtml(s.timestamp)}</td>
+                        <td>${s.salePrice}元</td>
+                        <td>${s.costPrice}元</td>
+                        <td>${s.quantity}</td>
+                        <td>${(s.otherFee||0).toFixed(2)}</td>
+                        <td class="action-buttons">
+                            <button class="btn-sm edit-sale" data-id="${s.id}">✏️编辑</button>
+                            <button class="btn-sm delete-sale" data-id="${s.id}">🗑️删除</button>
+                        </td>
+                     </tr>`;
+        });
+        tbody.innerHTML = html;
+        document.querySelectorAll('.edit-sale').forEach(btn => btn.addEventListener('click', () => editSaleDetail(parseInt(btn.dataset.id))));
+        document.querySelectorAll('.delete-sale').forEach(btn => btn.addEventListener('click', () => deleteSaleDetail(parseInt(btn.dataset.id))));
+    }
+    function updateSellCostSelect() {
+        const select = document.getElementById('sellCostSelect');
+        const invMap = getInventoryMap();
+        const available = Array.from(invMap.entries()).filter(([_,d]) => d.remainingStock > 0);
+        select.innerHTML = available.length ? available.map(([c,d]) => `<option value="${c}">成本 ${c}元 (库存${d.remainingStock}套)</option>`).join('') : '<option disabled>无库存</option>';
+    }
+
+    // ========== 新增：按整元区间聚合统计图表 ==========
+    // 获取按1元区间聚合的进货/已售/库存数据
+    function getCostStatsByInterval() {
+        // 聚合Map key为区间下界整数
+        const intervalMap = new Map(); // key: floor(costPrice), value: { totalPurchased, totalSold }
+        // 汇总进货
+        for (let p of purchaseDetails) {
+            const interval = Math.floor(p.costPrice);
+            if (!intervalMap.has(interval)) intervalMap.set(interval, { totalPurchased: 0, totalSold: 0 });
+            intervalMap.get(interval).totalPurchased += p.quantity;
+        }
+        // 汇总销售
+        for (let s of sales) {
+            const interval = Math.floor(s.costPrice);
+            if (!intervalMap.has(interval)) intervalMap.set(interval, { totalPurchased: 0, totalSold: 0 });
+            intervalMap.get(interval).totalSold += s.quantity;
+        }
+        // 生成排序后的数组
+        const sorted = Array.from(intervalMap.keys()).sort((a,b)=>a-b);
+        const labels = sorted.map(i => `${i}元档`);
+        const inData = sorted.map(i => intervalMap.get(i).totalPurchased);
+        const soldData = sorted.map(i => intervalMap.get(i).totalSold);
+        const remainData = sorted.map(i => intervalMap.get(i).totalPurchased - intervalMap.get(i).totalSold);
+        return { labels, inData, soldData, remainData };
+    }
+
+    // 按整元区间获取库存（用于库存排行图表）
+    function getInventoryByInterval() {
+        const intervalMap = new Map();
+        for (let p of purchaseDetails) {
+            const interval = Math.floor(p.costPrice);
+            if (!intervalMap.has(interval)) intervalMap.set(interval, { totalPurchased: 0, totalSold: 0 });
+            intervalMap.get(interval).totalPurchased += p.quantity;
+        }
+        for (let s of sales) {
+            const interval = Math.floor(s.costPrice);
+            if (!intervalMap.has(interval)) intervalMap.set(interval, { totalPurchased: 0, totalSold: 0 });
+            intervalMap.get(interval).totalSold += s.quantity;
+        }
+        const sorted = Array.from(intervalMap.keys()).sort((a,b)=>a-b);
+        const labels = sorted.map(i => `${i}元档`);
+        const stocks = sorted.map(i => intervalMap.get(i).totalPurchased - intervalMap.get(i).totalSold);
+        return { labels, stocks };
+    }
+
+    // 更新图表（使用区间聚合）
+    function updateCharts() {
+        const ctxCost = document.getElementById('costBarChart').getContext('2d');
+        const ctxPrice = document.getElementById('priceBarChart').getContext('2d');
+        const ctxInv = document.getElementById('inventoryBarChart').getContext('2d');
+        if (costChart) costChart.destroy();
+        if (priceChart) priceChart.destroy();
+        if (inventoryChart) inventoryChart.destroy();
+
+        // 按进货价位区间汇总图
+        const costStats = getCostStatsByInterval();
+        if (costStats.labels.length) {
+            costChart = new Chart(ctxCost, {
+                type: 'bar',
+                data: {
+                    labels: costStats.labels,
+                    datasets: [
+                        { label: '总进货量', data: costStats.inData, backgroundColor: '#5f9ea0', borderRadius: 6 },
+                        { label: '已售数量', data: costStats.soldData, backgroundColor: '#e9b35f', borderRadius: 6 },
+                        { label: '剩余库存', data: costStats.remainData, backgroundColor: '#7f8c8d', borderRadius: 6 }
+                    ]
+                },
+                options: { responsive: true, scales: { y: { beginAtZero: true, title: { display: true, text: '套数' } } } }
+            });
+        } else {
+            costChart = new Chart(ctxCost, { type: 'bar', data: { labels: ['无数据'], datasets: [] } });
+        }
+
+        // 销售价位统计（保持不变，按精确售价）
+        const priceMap = new Map();
+        sales.forEach(s => priceMap.set(s.salePrice, (priceMap.get(s.salePrice)||0) + s.quantity));
+        const priceSorted = Array.from(priceMap.entries()).sort((a,b)=>a[0]-b[0]);
+        const priceLabels = priceSorted.map(([p]) => `${p}元`);
+        const priceData = priceSorted.map(([,q]) => q);
+        if (priceLabels.length) {
+            priceChart = new Chart(ctxPrice, {
+                type: 'bar',
+                data: { labels: priceLabels, datasets: [{ label: '总销售量(套)', data: priceData, backgroundColor: '#2c7da0', borderRadius: 8 }] },
+                options: { responsive: true, scales: { y: { beginAtZero: true, title: { display: true, text: '卖出套数' } } } }
+            });
+        } else {
+            priceChart = new Chart(ctxPrice, { type: 'bar', data: { labels: ['无销售'], datasets: [{ label: '销售量', data: [0] }] } });
+        }
+
+        // 按库存统计（整元区间）
+        const invStats = getInventoryByInterval();
+        if (invStats.labels.length) {
+            inventoryChart = new Chart(ctxInv, {
+                type: 'bar',
+                data: { labels: invStats.labels, datasets: [{ label: '当前库存量(套)', data: invStats.stocks, backgroundColor: '#3a86a8', borderRadius: 8 }] },
+                options: { responsive: true, scales: { y: { beginAtZero: true, title: { display: true, text: '库存套数' } } } }
+            });
+        } else {
+            inventoryChart = new Chart(ctxInv, { type: 'bar', data: { labels: ['无库存'], datasets: [{ label: '库存', data: [0] }] } });
+        }
+    }
+
+    function renderAll() {
+        renderPurchaseDetailTable();
+        renderInventoryTable();
+        renderSalesTable();
+        updateSellCostSelect();
+        updateFinancialCards();
+        updateCharts();   // 使用区间聚合版本
+        saveData();
+    }
+
+    function escapeHtml(str) { return String(str).replace(/[&<>]/g, function(m){ if(m==='&') return '&amp;'; if(m==='<') return '&lt;'; if(m==='>') return '&gt;'; return m; }); }
+
+    function bindEvents() {
+        document.getElementById('addPurchaseDetailBtn')?.addEventListener('click', addPurchaseDetail);
+        document.getElementById('resetExampleBtn')?.addEventListener('click', () => { if(confirm('重置会丢失数据')) resetToExample(); });
+        document.getElementById('doSellBtn')?.addEventListener('click', handleQuickSell);
+        document.getElementById('clearSalesBtn')?.addEventListener('click', clearSalesHistory);
+        document.getElementById('exportDataBtn')?.addEventListener('click', exportData);
+        document.getElementById('importFile')?.addEventListener('change', (e) => { if(e.target.files.length) importData(e.target.files[0]); e.target.value=''; });
+    }
+
+    function init() { loadData(); bindEvents(); renderAll(); window.addEventListener('beforeunload', () => saveData()); }
+    init();
+</script>
+</body>
+</html>
